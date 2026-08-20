@@ -1,0 +1,912 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>โครงสร้างโลก | Interactive 3D Earth Structure</title>
+
+<!-- ฟอนต์ภาษาไทยจาก Google Fonts (โหลดตอนเปิดหน้าเว็บในเบราว์เซอร์ของผู้ใช้) -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+<!--
+  =====================================================================
+  IMPORTMAP: กำหนด path ของไลบรารี Three.js (โหลดผ่าน CDN แบบ ES Module)
+  ไม่ต้องดาวน์โหลดไฟล์ใด ๆ มาไว้ในเครื่อง แค่มีอินเทอร์เน็ตตอนเปิดหน้านี้
+  =====================================================================
+-->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<style>
+  /* ============================================================
+     CSS: ธีมโทนอวกาศ (Dark / Glassmorphism) เหมาะกับการนำเสนอวิทย์
+     ============================================================ */
+  :root{
+    --bg-dark:#04070f;
+    --panel-bg: rgba(15, 22, 40, 0.72);
+    --panel-border: rgba(120, 170, 255, 0.25);
+    --accent: #4fd1ff;
+    --accent-2: #ff9d4f;
+    --text-main: #eaf2ff;
+    --text-dim: #93a5c9;
+    --crust-color:#5fbf6b;
+    --mantle-color:#ff7a3c;
+    --outer-color:#ffd23c;
+    --inner-color:#fff6d8;
+  }
+
+  *{ box-sizing:border-box; margin:0; padding:0; }
+
+  html, body{
+    width:100%; height:100%;
+    background: var(--bg-dark);
+    overflow:hidden;
+    font-family:'Prompt', sans-serif;
+    color: var(--text-main);
+  }
+
+  /* Canvas ของ Three.js จะถูกแทรกเต็มหน้าจอ */
+  #scene-container{
+    position:fixed; inset:0;
+    width:100%; height:100%;
+  }
+  #scene-container canvas{ display:block; }
+
+  /* ---------- ภาพรวม UI overlay ---------- */
+  .ui-layer{
+    position:fixed; inset:0;
+    pointer-events:none; /* ปล่อยให้เมาส์ลอดผ่านไปยัง canvas ได้ ยกเว้นปุ่ม/กล่องที่ระบุเอง */
+    z-index:10;
+  }
+  .ui-layer > *{ pointer-events:auto; }
+
+  /* ---------- หัวเรื่องด้านบนซ้าย ---------- */
+  #title-box{
+    position:absolute; top:28px; left:32px;
+    max-width:420px;
+  }
+  #title-box h1{
+    font-size:1.6rem; font-weight:700;
+    letter-spacing:0.5px;
+    background: linear-gradient(90deg, #ffffff, var(--accent));
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  #title-box p{
+    margin-top:6px; font-size:0.9rem; color:var(--text-dim); font-weight:300;
+  }
+
+  /* ---------- ปุ่มมุมขวาบน (Fullscreen / กลับสู่ลูกโลกเต็มใบ) ---------- */
+  #top-right-controls{
+    position:absolute; top:28px; right:32px;
+    display:flex; gap:10px;
+  }
+
+  .icon-btn, .primary-btn, .ghost-btn{
+    font-family:'Prompt', sans-serif;
+    cursor:pointer;
+    border:1px solid var(--panel-border);
+    background: var(--panel-bg);
+    color: var(--text-main);
+    backdrop-filter: blur(10px);
+    border-radius: 12px;
+    transition: all .25s ease;
+  }
+  .icon-btn{
+    width:44px; height:44px;
+    display:flex; align-items:center; justify-content:center;
+    font-size:1.2rem;
+  }
+  .icon-btn:hover, .ghost-btn:hover{
+    background: rgba(79,209,255,0.15);
+    border-color: var(--accent);
+    transform: translateY(-2px);
+  }
+
+  /* ---------- ปุ่มหลักตรงกลางล่าง: สำรวจโครงสร้างโลก ---------- */
+  #explore-btn{
+    position:absolute; bottom:44px; left:50%; transform:translateX(-50%);
+    padding:16px 38px;
+    font-size:1.05rem; font-weight:600;
+    color:#03121a;
+    background: linear-gradient(90deg, var(--accent), #7dffb0);
+    border:none; border-radius: 50px;
+    cursor:pointer;
+    box-shadow: 0 8px 30px rgba(79,209,255,0.35);
+    transition: transform .25s ease, box-shadow .25s ease;
+    letter-spacing: .5px;
+  }
+  #explore-btn:hover{ transform:translateX(-50%) translateY(-3px); box-shadow: 0 12px 36px rgba(79,209,255,0.5); }
+  #explore-btn:active{ transform:translateX(-50%) scale(0.97); }
+
+  /* ---------- ปุ่ม "กลับสู่ลูกโลกเต็มใบ" ---------- */
+  .ghost-btn{
+    padding:11px 20px;
+    font-size:0.92rem; font-weight:500;
+    display:flex; align-items:center; gap:8px;
+  }
+
+  /* ---------- แถบคำอธิบาย/คำแนะนำการควบคุมมุมกล้อง ---------- */
+  #hint-box{
+    position:absolute; bottom:20px; left:32px;
+    font-size:0.78rem; color:var(--text-dim);
+    display:flex; flex-direction:column; gap:3px;
+    opacity:0.85;
+  }
+
+  /* ---------- Legend / รายการชั้นโลก (ใช้เลือกชั้นได้ด้วย นอกจากคลิกที่โลก) ---------- */
+  #layer-legend{
+    position:absolute; left:32px; top:50%; transform:translateY(-50%);
+    display:flex; flex-direction:column; gap:10px;
+    opacity:0; pointer-events:none;
+    transition: opacity .5s ease;
+  }
+  #layer-legend.visible{ opacity:1; pointer-events:auto; }
+
+  .legend-item{
+    display:flex; align-items:center; gap:10px;
+    padding:10px 16px;
+    background: var(--panel-bg);
+    border:1px solid var(--panel-border);
+    border-radius: 12px;
+    backdrop-filter: blur(10px);
+    cursor:pointer;
+    font-size:0.85rem;
+    transition: all .2s ease;
+    min-width:190px;
+  }
+  .legend-item:hover{ border-color: var(--accent); transform: translateX(4px); }
+  .legend-item.active{ border-color: var(--accent); background: rgba(79,209,255,0.15); }
+  .legend-dot{ width:14px; height:14px; border-radius:50%; flex-shrink:0; box-shadow: 0 0 8px currentColor; }
+
+  /* ---------- กล่องข้อมูลรายละเอียดชั้นโลก (ด้านขวา) ---------- */
+  #info-panel{
+    position:absolute; top:50%; right:32px; transform:translate(0,-50%) translateX(30px);
+    width:340px;
+    background: var(--panel-bg);
+    border:1px solid var(--panel-border);
+    border-radius: 18px;
+    backdrop-filter: blur(14px);
+    padding:26px;
+    opacity:0; pointer-events:none;
+    transition: opacity .45s ease, transform .45s ease;
+  }
+  #info-panel.visible{ opacity:1; pointer-events:auto; transform:translate(0,-50%) translateX(0); }
+
+  #info-panel .layer-tag{
+    display:inline-block; padding:4px 12px; border-radius:20px;
+    font-size:0.7rem; font-weight:600; margin-bottom:12px;
+    letter-spacing:0.5px;
+  }
+  #info-panel h2{ font-size:1.35rem; margin-bottom:4px; font-weight:600; }
+  #info-panel h3{ font-size:0.85rem; color:var(--text-dim); font-weight:400; margin-bottom:18px; }
+
+  .info-row{ margin-bottom:16px; }
+  .info-row .label{
+    font-size:0.72rem; color: var(--accent); text-transform:uppercase;
+    letter-spacing:1px; margin-bottom:4px; display:flex; align-items:center; gap:6px;
+  }
+  .info-row .value{ font-size:0.9rem; line-height:1.6; color:var(--text-main); font-weight:300; }
+
+  #close-info-btn{
+    margin-top:6px; width:100%; padding:10px; text-align:center;
+    font-size:0.85rem;
+  }
+
+  /* ---------- หน้าจอโหลด ---------- */
+  #loading-screen{
+    position:fixed; inset:0; z-index:100;
+    background: var(--bg-dark);
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:16px;
+    transition: opacity .6s ease;
+  }
+  #loading-screen.hidden{ opacity:0; pointer-events:none; }
+  .loader-ring{
+    width:52px; height:52px; border-radius:50%;
+    border:3px solid rgba(79,209,255,0.2);
+    border-top-color: var(--accent);
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin{ to{ transform:rotate(360deg); } }
+  #loading-screen p{ color:var(--text-dim); font-size:0.9rem; }
+
+  /* ---------- Responsive เล็กน้อยสำหรับจอเล็ก ---------- */
+  @media (max-width: 900px){
+    #layer-legend{ display:none; } /* บนจอเล็กใช้การคลิกที่โลกแทน เพื่อไม่ให้ UI ล้น */
+    #info-panel{ width: 86vw; right:7vw; }
+    #title-box{ max-width:60vw; }
+  }
+</style>
+</head>
+<body>
+
+  <!-- ฉากโหลดก่อนเริ่ม (ระหว่างสร้าง texture / geometry) -->
+  <div id="loading-screen">
+    <div class="loader-ring"></div>
+    <p>กำลังสร้างลูกโลก 3D...</p>
+  </div>
+
+  <!-- ตำแหน่งที่ Three.js จะ mount canvas ลงไป -->
+  <div id="scene-container"></div>
+
+  <!-- ชั้น UI ทั้งหมด (HTML ปกติ ซ้อนทับบน canvas) -->
+  <div class="ui-layer">
+
+    <div id="title-box">
+      <h1>🌍 โครงสร้างโลก</h1>
+      <p>Interactive 3D Presentation — คลิกลากเพื่อหมุน / เลื่อนล้อเมาส์เพื่อซูม</p>
+    </div>
+
+    <div id="top-right-controls">
+      <button id="back-to-globe-btn" class="ghost-btn" style="display:none;">
+        <span>↺</span> กลับสู่ลูกโลกเต็มใบ
+      </button>
+      <button id="fullscreen-btn" class="icon-btn" title="เต็มหน้าจอ">⛶</button>
+    </div>
+
+    <button id="explore-btn">🔎 สำรวจโครงสร้างโลก</button>
+
+    <div id="hint-box">
+      <span>🖱️ ลากซ้าย = หมุนโลก</span>
+      <span>🖱️ เลื่อนล้อ = ซูมเข้า-ออก</span>
+    </div>
+
+    <!-- รายการชั้นโลก ใช้คลิกเลือกได้เหมือนคลิกบนโลกโดยตรง -->
+    <div id="layer-legend">
+      <div class="legend-item" data-layer="crust">
+        <span class="legend-dot" style="color:#5fbf6b; background:#5fbf6b;"></span> เปลือกโลก (Crust)
+      </div>
+      <div class="legend-item" data-layer="mantle">
+        <span class="legend-dot" style="color:#ff7a3c; background:#ff7a3c;"></span> เนื้อโลก (Mantle)
+      </div>
+      <div class="legend-item" data-layer="outerCore">
+        <span class="legend-dot" style="color:#ffd23c; background:#ffd23c;"></span> แก่นโลกชั้นนอก (Outer Core)
+      </div>
+      <div class="legend-item" data-layer="innerCore">
+        <span class="legend-dot" style="color:#fff6d8; background:#fff6d8;"></span> แก่นโลกชั้นใน (Inner Core)
+      </div>
+    </div>
+
+    <!-- กล่องข้อมูลรายละเอียดชั้นโลกที่เลือก -->
+    <div id="info-panel">
+      <span class="layer-tag" id="info-tag">CRUST</span>
+      <h2 id="info-name">เปลือกโลก</h2>
+      <h3 id="info-name-en">Crust</h3>
+
+      <div class="info-row">
+        <div class="label">📏 ความลึกโดยประมาณ</div>
+        <div class="value" id="info-depth">-</div>
+      </div>
+      <div class="info-row">
+        <div class="label">🌡️ อุณหภูมิโดยประมาณ</div>
+        <div class="value" id="info-temp">-</div>
+      </div>
+      <div class="info-row">
+        <div class="label">✨ ลักษณะสำคัญ</div>
+        <div class="value" id="info-desc">-</div>
+      </div>
+
+      <button id="close-info-btn" class="ghost-btn">ปิดข้อมูล</button>
+    </div>
+
+  </div>
+
+<script type="module">
+/* =====================================================================================
+   โครงสร้างเว็บไซต์นำเสนอ "โครงสร้างโลก" แบบ Interactive 3D
+   ใช้ Three.js (ES Module ผ่าน CDN) — ไม่มี framework อื่นเข้ามาเกี่ยวข้อง
+
+   สารบัญโค้ด (ค้นหาคอมเมนต์หัวข้อเหล่านี้เพื่อกระโดดไปแก้ไขจุดต่าง ๆ ได้เร็วขึ้น):
+     [1] IMPORTS
+     [2] CONFIG & DATA (ข้อมูลแต่ละชั้นของโลก แก้สี/ค่าต่าง ๆ ได้ที่นี่)
+     [3] SCENE / CAMERA / RENDERER SETUP
+     [4] LIGHTS
+     [5] STARFIELD BACKGROUND
+     [6] EARTH SURFACE (ลูกโลกเต็มใบ + เมฆ + บรรยากาศเรืองแสง)
+     [7] EARTH INTERNAL LAYERS (4 ชั้นโครงสร้างโลก)
+     [8] ORBIT CONTROLS
+     [9] CAMERA TWEEN HELPER (แอนิเมชันกล้องแบบลื่นไหล)
+     [10] CROSS-SECTION CUT ANIMATION (แอนิเมชันผ่าครึ่งโลก)
+     [11] RAYCASTING / INTERACTION (คลิกเลือกชั้นโลก)
+     [12] UI EVENT HANDLERS (ปุ่มต่าง ๆ)
+     [13] RENDER LOOP
+   ===================================================================================== */
+
+/* ------------------------------ [1] IMPORTS ------------------------------ */
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+
+/* ------------------------------ [2] CONFIG & DATA ------------------------------
+   ถ้าต้องการแก้ "ข้อมูล" ที่แสดงในกล่องรายละเอียด, สี, หรือรัศมีของแต่ละชั้น
+   ให้แก้ในอ็อบเจ็กต์นี้ที่เดียว ระบบ UI และ 3D จะดึงค่าจากตรงนี้ทั้งหมด
+--------------------------------------------------------------------------- */
+const EARTH_RADIUS = 5; // รัศมีลูกโลกเต็มใบ (หน่วยฉาก Three.js)
+
+// รัศมีของแต่ละชั้น (จงใจไม่ตรงสัดส่วนจริงทั้งหมด เพื่อให้ "เปลือกโลก" มองเห็นได้ชัดบนจอ)
+const LAYER_DATA = {
+  crust: {
+    label: 'CRUST',
+    name: 'เปลือกโลก',
+    nameEn: 'Crust',
+    color: 0x5fbf6b,
+    radius: EARTH_RADIUS,        // ชั้นนอกสุด
+    depth: '0 - 35 กิโลเมตร (พื้นทวีป) / 0 - 10 กิโลเมตร (พื้นสมุทร)',
+    temp: 'ประมาณ 20°C ถึง 400°C',
+    desc: 'เป็นชั้นนอกสุดและบางที่สุดของโลก ประกอบด้วยหินแข็ง แบ่งเป็นเปลือกโลกทวีปและเปลือกโลกใต้สมุทร เป็นที่ตั้งของสิ่งมีชีวิตทั้งหมดบนโลก'
+  },
+  mantle: {
+    label: 'MANTLE',
+    name: 'เนื้อโลก',
+    nameEn: 'Mantle',
+    color: 0xff7a3c,
+    radius: EARTH_RADIUS * 0.86,
+    depth: '35 - 2,890 กิโลเมตร',
+    temp: 'ประมาณ 500°C ถึง 4,000°C',
+    desc: 'ชั้นที่หนาที่สุดของโลก เป็นหินหนืด (silicate) ที่มีความหนืดสูง เคลื่อนที่อย่างช้า ๆ แบบการพาความร้อน (convection) ซึ่งเป็นสาเหตุของการเคลื่อนที่ของแผ่นเปลือกโลก'
+  },
+  outerCore: {
+    label: 'OUTER CORE',
+    name: 'แก่นโลกชั้นนอก',
+    nameEn: 'Outer Core',
+    color: 0xffd23c,
+    radius: EARTH_RADIUS * 0.55,
+    depth: '2,890 - 5,150 กิโลเมตร',
+    temp: 'ประมาณ 4,000°C ถึง 5,700°C',
+    desc: 'ประกอบด้วยเหล็กและนิกเกิลในสถานะของเหลว การเคลื่อนที่หมุนวนของโลหะเหลวนี้เป็นต้นกำเนิดของสนามแม่เหล็กโลก'
+  },
+  innerCore: {
+    label: 'INNER CORE',
+    name: 'แก่นโลกชั้นใน',
+    nameEn: 'Inner Core',
+    color: 0xfff6d8,
+    radius: EARTH_RADIUS * 0.27,
+    depth: '5,150 - 6,371 กิโลเมตร (ใจกลางโลก)',
+    temp: 'ประมาณ 5,200°C ถึง 6,000°C',
+    desc: 'แม้จะร้อนที่สุด แต่เป็นของแข็งเนื่องจากแรงดันมหาศาลที่ใจกลางโลก ประกอบด้วยเหล็กและนิกเกิลเป็นหลัก'
+  }
+};
+
+// ลำดับชั้นจากนอกสุด -> ในสุด (ใช้ตอนสร้าง mesh และตอน raycast)
+const LAYER_ORDER = ['crust', 'mantle', 'outerCore', 'innerCore'];
+
+
+/* ------------------------------ [3] SCENE / CAMERA / RENDERER SETUP ------------------------------ */
+const container = document.getElementById('scene-container');
+
+const scene = new THREE.Scene();
+
+const camera = new THREE.PerspectiveCamera(
+  45,                                    // มุมมองกล้อง (FOV)
+  window.innerWidth / window.innerHeight,// อัตราส่วนภาพ
+  0.1, 1000                              // ระยะใกล้สุด-ไกลสุดที่มองเห็น
+);
+camera.position.set(0, 2, 14); // ตำแหน่งเริ่มต้นของกล้อง
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.localClippingEnabled = true; // จำเป็นสำหรับแอนิเมชันผ่าครึ่งโลก (clipping planes)
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+container.appendChild(renderer.domElement);
+
+// ปรับขนาดฉากอัตโนมัติเมื่อขนาดหน้าต่างเปลี่ยน (รองรับจอคอมพิวเตอร์หลายขนาด)
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+
+/* ------------------------------ [4] LIGHTS ------------------------------ */
+// แสงอำพัน (Ambient) ให้ความสว่างพื้นฐานทั่วฉาก ไม่ให้ด้านมืดของโลกดำสนิทเกินไป
+const ambientLight = new THREE.AmbientLight(0xffffff, 0.55);
+scene.add(ambientLight);
+
+// แสงจำลองดวงอาทิตย์ (Directional) ให้เกิดเงาและมิติบนผิวโลก
+const sunLight = new THREE.DirectionalLight(0xffffff, 1.6);
+sunLight.position.set(8, 5, 10);
+scene.add(sunLight);
+
+// แสงเสริมด้านตรงข้าม (fill light) นุ่ม ๆ ให้ฝั่งมืดไม่ดำสนิท
+const fillLight = new THREE.DirectionalLight(0x4fd1ff, 0.25);
+fillLight.position.set(-8, -3, -6);
+scene.add(fillLight);
+
+
+/* ------------------------------ [5] STARFIELD BACKGROUND ------------------------------
+   สร้างดวงดาวพื้นหลังแบบ Points เพื่อบรรยากาศอวกาศ (ไม่ต้องใช้ไฟล์ภาพภายนอก)
+--------------------------------------------------------------------------- */
+function createStarfield() {
+  const starCount = 2500;
+  const positions = new Float32Array(starCount * 3);
+  for (let i = 0; i < starCount; i++) {
+    // กระจายดาวแบบสุ่มบนทรงกลมรัศมีใหญ่รอบฉาก
+    const radius = 120 + Math.random() * 250;
+    const theta = Math.random() * Math.PI * 2;
+    const phi = Math.acos((Math.random() * 2) - 1);
+    positions[i * 3]     = radius * Math.sin(phi) * Math.cos(theta);
+    positions[i * 3 + 1] = radius * Math.sin(phi) * Math.sin(theta);
+    positions[i * 3 + 2] = radius * Math.cos(phi);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const material = new THREE.PointsMaterial({ color: 0xffffff, size: 0.6, sizeAttenuation: true });
+  return new THREE.Points(geometry, material);
+}
+scene.add(createStarfield());
+
+
+/* ------------------------------ [6] EARTH SURFACE ------------------------------
+   สร้างพื้นผิวโลกแบบ "procedural" ด้วย Canvas 2D (วาดทวีป/มหาสมุทรเอง)
+   เพื่อให้ไฟล์นี้รันได้ทันทีโดยไม่ต้องพึ่งไฟล์ภาพภายนอก
+
+   >>> ถ้าต้องการภาพถ่ายโลกจริงแบบสมจริงยิ่งขึ้น สามารถแทนที่ฟังก์ชันนี้ได้ง่าย ๆ ด้วย:
+       const loader = new THREE.TextureLoader();
+       const earthTexture = loader.load('URL_ของภาพพื้นผิวโลกที่คุณมี');
+       แล้วนำ earthTexture ไปใส่แทนตัวแปร earthTexture ด้านล่างนี้ได้เลย
+--------------------------------------------------------------------------- */
+function generateEarthTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 2048; canvas.height = 1024;
+  const ctx = canvas.getContext('2d');
+
+  // พื้นมหาสมุทร: ไล่เฉดสีน้ำเงินให้ดูมีมิติ
+  const oceanGradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+  oceanGradient.addColorStop(0, '#0a3d68');
+  oceanGradient.addColorStop(0.5, '#0f5c8c');
+  oceanGradient.addColorStop(1, '#0a3d68');
+  ctx.fillStyle = oceanGradient;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // สุ่มวาด "ทวีป" ด้วยกลุ่มวงกลมซ้อนกันหลาย ๆ วง ให้ขอบดูเป็นธรรมชาติ
+  function drawLandmass(cx, cy, size, blobs, color) {
+    ctx.fillStyle = color;
+    for (let i = 0; i < blobs; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const dist = Math.random() * size * 0.6;
+      const x = cx + Math.cos(angle) * dist;
+      const y = cy + Math.sin(angle) * dist;
+      const r = size * (0.35 + Math.random() * 0.5);
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const landColors = ['#3f7d3a', '#4d8f45', '#5a9e52', '#8a7a4a'];
+  // ตำแหน่งทวีปคร่าว ๆ กระจายให้ดูสมดุลบนแผนที่ทรงกระบอก (equirectangular)
+  const continents = [
+    { x: 330, y: 300, size: 170 }, { x: 430, y: 520, size: 130 },
+    { x: 950, y: 260, size: 150 }, { x: 1020, y: 550, size: 190 },
+    { x: 1350, y: 300, size: 220 }, { x: 1550, y: 620, size: 130 },
+    { x: 1800, y: 260, size: 110 }, { x: 150, y: 640, size: 90 }
+  ];
+  continents.forEach((c, i) => {
+    drawLandmass(c.x, c.y, c.size, 14, landColors[i % landColors.length]);
+  });
+
+  // จุดขั้วโลก: หมวกน้ำแข็งสีขาวด้านบน-ล่าง
+  const iceGradTop = ctx.createLinearGradient(0, 0, 0, 90);
+  iceGradTop.addColorStop(0, 'rgba(255,255,255,0.95)');
+  iceGradTop.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = iceGradTop;
+  ctx.fillRect(0, 0, canvas.width, 100);
+
+  const iceGradBottom = ctx.createLinearGradient(0, canvas.height - 90, 0, canvas.height);
+  iceGradBottom.addColorStop(0, 'rgba(255,255,255,0)');
+  iceGradBottom.addColorStop(1, 'rgba(255,255,255,0.95)');
+  ctx.fillStyle = iceGradBottom;
+  ctx.fillRect(0, canvas.height - 100, canvas.width, 100);
+
+  // จุดสัญญาณรบกวนเล็กน้อยเพิ่มพื้นผิว (texture noise)
+  for (let i = 0; i < 9000; i++) {
+    ctx.fillStyle = `rgba(255,255,255,${Math.random() * 0.04})`;
+    ctx.fillRect(Math.random() * canvas.width, Math.random() * canvas.height, 2, 2);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function generateCloudTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024; canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  for (let i = 0; i < 120; i++) {
+    const x = Math.random() * canvas.width;
+    const y = Math.random() * canvas.height;
+    const r = 20 + Math.random() * 60;
+    const grad = ctx.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, 'rgba(255,255,255,0.5)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  return texture;
+}
+
+const earthTexture = generateEarthTexture();
+const cloudTexture = generateCloudTexture();
+
+// กลุ่มของ "ลูกโลกเต็มใบ" (ผิวโลก + เมฆ + บรรยากาศ) แยกออกจากกลุ่มโครงสร้างภายใน
+const earthSurfaceGroup = new THREE.Group();
+scene.add(earthSurfaceGroup);
+
+const earthSurfaceMesh = new THREE.Mesh(
+  new THREE.SphereGeometry(EARTH_RADIUS, 96, 96),
+  new THREE.MeshStandardMaterial({
+    map: earthTexture,
+    roughness: 0.75,
+    metalness: 0.05
+  })
+);
+earthSurfaceGroup.add(earthSurfaceMesh);
+
+// ชั้นเมฆ: ทรงกลมใหญ่กว่าเล็กน้อย โปร่งใส หมุนช้ากว่าพื้นผิวโลกเล็กน้อย
+const cloudMesh = new THREE.Mesh(
+  new THREE.SphereGeometry(EARTH_RADIUS * 1.015, 96, 96),
+  new THREE.MeshStandardMaterial({
+    map: cloudTexture,
+    transparent: true,
+    opacity: 0.55,
+    depthWrite: false
+  })
+);
+earthSurfaceGroup.add(cloudMesh);
+
+// บรรยากาศเรืองแสง (Atmosphere glow) ด้วยเทคนิค Fresnel แบบง่ายผ่าน ShaderMaterial
+const atmosphereMaterial = new THREE.ShaderMaterial({
+  uniforms: {},
+  vertexShader: `
+    varying vec3 vNormal;
+    void main() {
+      vNormal = normalize(normalMatrix * normal);
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    varying vec3 vNormal;
+    void main() {
+      float intensity = pow(0.7 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 3.0);
+      gl_FragColor = vec4(0.3, 0.7, 1.0, 1.0) * intensity;
+    }
+  `,
+  blending: THREE.AdditiveBlending,
+  side: THREE.BackSide,
+  transparent: true
+});
+const atmosphereMesh = new THREE.Mesh(
+  new THREE.SphereGeometry(EARTH_RADIUS * 1.12, 96, 96),
+  atmosphereMaterial
+);
+earthSurfaceGroup.add(atmosphereMesh);
+
+
+/* ------------------------------ [7] EARTH INTERNAL LAYERS ------------------------------
+   สร้างทรงกลม 4 ชั้นซ้อนกัน (เปลือกโลก / เนื้อโลก / แก่นโลกชั้นนอก / แก่นโลกชั้นใน)
+   แต่ละชั้นเป็น Mesh อิสระ เก็บอยู่ใน object "layerMeshes" เพื่อให้ควบคุม
+   การแสดง/ซ่อน หรือหมุนแยกกันได้ในอนาคต
+
+   ใช้ "clippingPlanes" เพื่อสร้างเอฟเฟกต์ผ่าครึ่งลูกโลก: ระนาบตัดจะเคลื่อนที่
+   จากภายนอกเข้าสู่จุดศูนย์กลาง ทำให้มองเห็นหน้าตัดของแต่ละชั้นตามลำดับ
+--------------------------------------------------------------------------- */
+
+// ระนาบตัด (clipping plane) หนึ่งอันใช้ร่วมกันทุกชั้น เพื่อให้ตัดที่ตำแหน่งเดียวกันเป๊ะ
+// ปกติค่า constant มากกว่ารัศมีโลก = ยังไม่ตัดอะไรเลย (มองเห็นทรงกลมเต็มใบ)
+const clipPlane = new THREE.Plane(new THREE.Vector3(1, 0, 0), EARTH_RADIUS + 1);
+
+const layersGroup = new THREE.Group();
+layersGroup.visible = false; // ซ่อนไว้ก่อน จนกว่าจะกดปุ่ม "สำรวจโครงสร้างโลก"
+scene.add(layersGroup);
+
+const layerMeshes = {}; // เก็บ reference ของแต่ละ mesh ไว้ใช้ raycast / ปรับแต่งภายหลัง
+
+LAYER_ORDER.forEach((key) => {
+  const data = LAYER_DATA[key];
+  const geometry = new THREE.SphereGeometry(data.radius, 72, 72);
+  const material = new THREE.MeshStandardMaterial({
+    color: data.color,
+    roughness: 0.55,
+    metalness: 0.15,
+    side: THREE.DoubleSide,        // จำเป็น เพื่อให้เห็นผิวด้านในของหน้าตัดเมื่อถูกผ่าครึ่ง
+    clippingPlanes: [clipPlane],
+    emissive: data.color,
+    emissiveIntensity: key === 'innerCore' ? 0.5 : key === 'outerCore' ? 0.35 : 0.05
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.userData.layerKey = key; // เก็บชื่อชั้นไว้ใช้ตอน raycast
+  layersGroup.add(mesh);
+  layerMeshes[key] = mesh;
+});
+
+
+/* ------------------------------ [8] ORBIT CONTROLS ------------------------------ */
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;      // ทำให้การหมุน/ซูมลื่นไหลนุ่มนวล
+controls.dampingFactor = 0.08;
+controls.minDistance = 3;
+controls.maxDistance = 40;
+controls.target.set(0, 0, 0);
+
+
+/* ------------------------------ [9] CAMERA TWEEN HELPER ------------------------------
+   ฟังก์ชันสำหรับเคลื่อนกล้องจากตำแหน่งปัจจุบันไปยังตำแหน่งเป้าหมายอย่างลื่นไหล
+   (ไม่ใช้ไลบรารีเสริมอย่าง GSAP เพื่อให้ไฟล์นี้พึ่งพาแค่ Three.js เท่านั้น)
+--------------------------------------------------------------------------- */
+let activeTween = null;
+
+function easeInOutCubic(t) {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+function tweenCamera(targetPosition, targetLookAt, duration = 1200, onComplete = null) {
+  const startPosition = camera.position.clone();
+  const startLookAt = controls.target.clone();
+  const startTime = performance.now();
+
+  controls.enabled = false; // ปิดการควบคุมมือผู้ใช้ชั่วคราวระหว่างแอนิเมชัน
+
+  activeTween = {
+    update() {
+      const elapsed = performance.now() - startTime;
+      const t = Math.min(elapsed / duration, 1);
+      const eased = easeInOutCubic(t);
+
+      camera.position.lerpVectors(startPosition, targetPosition, eased);
+      controls.target.lerpVectors(startLookAt, targetLookAt, eased);
+
+      if (t >= 1) {
+        controls.enabled = true;
+        activeTween = null;
+        if (onComplete) onComplete();
+      }
+    }
+  };
+}
+
+
+/* ------------------------------ [10] CROSS-SECTION CUT ANIMATION ------------------------------
+   แอนิเมชัน "ผ่าครึ่งโลก": ค่อย ๆ เลื่อนระนาบตัด (clipPlane.constant) จากค่ามาก (ไม่ตัดอะไรเลย)
+   ลงมาที่ 0 (ตัดพอดีครึ่งลูก) ทำให้ผู้ชมเห็นการ "เฉือน" เปิดเผยโครงสร้างภายในทีละน้อย
+--------------------------------------------------------------------------- */
+let activeClipTween = null;
+
+function animateCrossSectionCut(reveal, duration = 1400, onComplete = null) {
+  const startConstant = clipPlane.constant;
+  const endConstant = reveal ? 0 : EARTH_RADIUS + 1;
+  const startTime = performance.now();
+
+  activeClipTween = {
+    update() {
+      const elapsed = performance.now() - startTime;
+      const t = Math.min(elapsed / duration, 1);
+      const eased = easeInOutCubic(t);
+      clipPlane.constant = startConstant + (endConstant - startConstant) * eased;
+
+      if (t >= 1) {
+        activeClipTween = null;
+        if (onComplete) onComplete();
+      }
+    }
+  };
+}
+
+
+/* ------------------------------ [11] RAYCASTING / INTERACTION ------------------------------
+   ตรวจจับการคลิกเมาส์บนชั้นโลกต่าง ๆ (เฉพาะตอนอยู่ในโหมด "สำรวจโครงสร้าง")
+   แล้วเรียก selectLayer() เพื่อซูมกล้องเข้าไปและแสดงกล่องข้อมูล
+--------------------------------------------------------------------------- */
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let isExploreMode = false;
+let selectedLayerKey = null;
+
+renderer.domElement.addEventListener('click', (event) => {
+  if (!isExploreMode || activeTween) return;
+
+  pointer.x = (event.clientX / window.innerWidth) * 2 - 1;
+  pointer.y = -(event.clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+
+  // ตรวจสอบจากชั้นในสุดออกมาก่อน เพื่อให้คลิกโดนแก่นโลกได้แม้จะซ้อนอยู่ในสุด
+  const meshesToTest = LAYER_ORDER.slice().reverse().map((key) => layerMeshes[key]);
+  const intersects = raycaster.intersectObjects(meshesToTest, false);
+
+  if (intersects.length > 0) {
+    const hitKey = intersects[0].object.userData.layerKey;
+    selectLayer(hitKey);
+  }
+});
+
+
+/* ------------------------------ [12] UI EVENT HANDLERS ------------------------------ */
+const loadingScreen   = document.getElementById('loading-screen');
+const exploreBtn      = document.getElementById('explore-btn');
+const backToGlobeBtn  = document.getElementById('back-to-globe-btn');
+const fullscreenBtn   = document.getElementById('fullscreen-btn');
+const layerLegend     = document.getElementById('layer-legend');
+const infoPanel       = document.getElementById('info-panel');
+const closeInfoBtn    = document.getElementById('close-info-btn');
+
+// --- ปุ่ม "สำรวจโครงสร้างโลก" ---
+exploreBtn.addEventListener('click', () => {
+  isExploreMode = true;
+
+  // ซ่อนปุ่มเริ่มต้น แสดงปุ่ม/แถบควบคุมของโหมดสำรวจ
+  exploreBtn.style.display = 'none';
+  backToGlobeBtn.style.display = 'flex';
+  layerLegend.classList.add('visible');
+
+  // ค่อย ๆ จางลูกโลกเต็มใบออก แล้วสลับไปแสดงกลุ่มโครงสร้างภายใน
+  fadeOut(earthSurfaceGroup, 500, () => {
+    earthSurfaceGroup.visible = false;
+    layersGroup.visible = true;
+    clipPlane.constant = EARTH_RADIUS + 1; // เริ่มจากยังไม่ตัดอะไร (ทรงกลมเต็ม)
+
+    // ซูมกล้องออกเล็กน้อยเพื่อให้เห็นภาพรวมของหน้าตัด แล้วค่อยเริ่มแอนิเมชันผ่าครึ่ง
+    tweenCamera(new THREE.Vector3(9, 4, 9), new THREE.Vector3(0, 0, 0), 1000, () => {
+      animateCrossSectionCut(true, 1600);
+    });
+  });
+});
+
+// --- ปุ่ม "กลับสู่ลูกโลกเต็มใบ" ---
+backToGlobeBtn.addEventListener('click', () => {
+  resetToFullGlobe();
+});
+
+function resetToFullGlobe() {
+  isExploreMode = false;
+  selectedLayerKey = null;
+
+  closeInfoPanel();
+  layerLegend.classList.remove('visible');
+  document.querySelectorAll('.legend-item').forEach((el) => el.classList.remove('active'));
+  backToGlobeBtn.style.display = 'none';
+  exploreBtn.style.display = 'block';
+
+  animateCrossSectionCut(false, 900, () => {
+    layersGroup.visible = false;
+    earthSurfaceGroup.visible = true;
+    fadeIn(earthSurfaceGroup, 500);
+  });
+
+  tweenCamera(new THREE.Vector3(0, 2, 14), new THREE.Vector3(0, 0, 0), 1200);
+}
+
+// --- ปุ่มเต็มหน้าจอ ---
+fullscreenBtn.addEventListener('click', () => {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen().catch(() => {});
+  } else {
+    document.exitFullscreen();
+  }
+});
+
+// --- คลิกที่รายการ legend ก็เลือกชั้นได้เหมือนคลิกบนโลกโดยตรง ---
+document.querySelectorAll('.legend-item').forEach((el) => {
+  el.addEventListener('click', () => {
+    selectLayer(el.dataset.layer);
+  });
+});
+
+// --- ปุ่มปิดกล่องข้อมูล ---
+closeInfoBtn.addEventListener('click', () => {
+  closeInfoPanel();
+  // เมื่อปิดข้อมูล ให้ซูมกล้องกลับไปมุมมองภาพรวมหน้าตัดโลก
+  tweenCamera(new THREE.Vector3(9, 4, 9), new THREE.Vector3(0, 0, 0), 1000);
+});
+
+/**
+ * เลือกชั้นโลกที่ต้องการดูรายละเอียด:
+ * - ซูมกล้องเข้าไปใกล้ผิวของชั้นนั้น
+ * - แสดงกล่องข้อมูลด้านข้างพร้อมรายละเอียดของชั้น
+ */
+function selectLayer(key) {
+  if (!LAYER_DATA[key] || activeTween) return;
+  selectedLayerKey = key;
+
+  document.querySelectorAll('.legend-item').forEach((el) => {
+    el.classList.toggle('active', el.dataset.layer === key);
+  });
+
+  const data = LAYER_DATA[key];
+  const targetRadius = layerMeshes[key].geometry.parameters.radius;
+
+  // จุดที่จะซูมกล้องเข้าไป: มุมเฉียงด้านหน้าของชั้นนั้น (ฝั่งที่ถูกผ่าเปิด, x เป็นลบเล็กน้อยให้เห็นหน้าตัด)
+  const camDistance = targetRadius * 2.1 + 2;
+  const targetPos = new THREE.Vector3(camDistance * 0.55, camDistance * 0.4, camDistance * 0.75);
+
+  tweenCamera(targetPos, new THREE.Vector3(0, 0, 0), 1100, () => {
+    showInfoPanel(data);
+  });
+}
+
+function showInfoPanel(data) {
+  document.getElementById('info-tag').textContent = data.label;
+  document.getElementById('info-tag').style.background = `#${data.color.toString(16).padStart(6, '0')}33`;
+  document.getElementById('info-tag').style.color = `#${data.color.toString(16).padStart(6, '0')}`;
+  document.getElementById('info-name').textContent = data.name;
+  document.getElementById('info-name-en').textContent = data.nameEn;
+  document.getElementById('info-depth').textContent = data.depth;
+  document.getElementById('info-temp').textContent = data.temp;
+  document.getElementById('info-desc').textContent = data.desc;
+  infoPanel.classList.add('visible');
+}
+
+function closeInfoPanel() {
+  infoPanel.classList.remove('visible');
+  selectedLayerKey = null;
+}
+
+// --- ฟังก์ชันช่วย fade in/out สำหรับกลุ่มวัตถุ (ปรับ opacity ของทุก material ในกลุ่ม) ---
+function fadeOut(group, duration, onComplete) {
+  fadeGroup(group, 1, 0, duration, onComplete);
+}
+function fadeIn(group, duration, onComplete) {
+  fadeGroup(group, 0, 1, duration, onComplete);
+}
+function fadeGroup(group, from, to, duration, onComplete) {
+  const materials = [];
+  group.traverse((obj) => {
+    if (obj.material) {
+      obj.material.transparent = true;
+      materials.push(obj.material);
+    }
+  });
+  const startTime = performance.now();
+  function step() {
+    const t = Math.min((performance.now() - startTime) / duration, 1);
+    const value = from + (to - from) * t;
+    materials.forEach((m) => { m.opacity = value; });
+    if (t < 1) requestAnimationFrame(step);
+    else if (onComplete) onComplete();
+  }
+  step();
+}
+
+
+/* ------------------------------ [13] RENDER LOOP ------------------------------ */
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const delta = clock.getDelta();
+
+  // หมุนลูกโลกและเมฆอย่างช้า ๆ เมื่ออยู่ในโหมดลูกโลกเต็มใบ (ให้ดูมีชีวิตชีวาระหว่างนำเสนอ)
+  if (!isExploreMode) {
+    earthSurfaceMesh.rotation.y += delta * 0.05;
+    cloudMesh.rotation.y += delta * 0.07;
+  } else {
+    // ในโหมดสำรวจ หมุนกลุ่มโครงสร้างภายในช้า ๆ เพื่อความสวยงาม เว้นแต่กำลังซูมดูรายละเอียดอยู่
+    if (!selectedLayerKey) {
+      layersGroup.rotation.y += delta * 0.03;
+    }
+  }
+
+  if (activeTween) activeTween.update();
+  if (activeClipTween) activeClipTween.update();
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+// ซ่อนหน้าจอโหลดแล้วเริ่ม render loop
+loadingScreen.classList.add('hidden');
+setTimeout(() => { loadingScreen.style.display = 'none'; }, 700);
+animate();
+
+</script>
+</body>
+</html>
